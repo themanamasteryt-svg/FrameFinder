@@ -1,0 +1,262 @@
+<!-- ... existing code ... -->
+                    <button id="modalDownloadEnhancedJpg" class="hidden px-3.5 py-2 rounded-xl bg-fuchsia-950/70 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-semibold transition">
+                        Enhanced JPG
+                    </button>
+                    <button id="modalCopyImageBtn" class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-surface-700 text-zinc-200 text-xs font-medium transition">
+                        Copy Image
+                    </button>
+                    <button id="modalOpenFullBtn" class="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-surface-700 text-zinc-200 text-xs font-medium transition">
+                        Open Full Image
+                    </button>
+                    <button id="modalShareBtn" class="hidden px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold transition">
+                        Share / Save
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+<!-- ... existing code ... -->
+            const modalDownloadPng = document.getElementById('modalDownloadPng');
+            const modalDownloadJpg = document.getElementById('modalDownloadJpg');
+            const modalDownloadEnhancedPng = document.getElementById('modalDownloadEnhancedPng');
+            const modalDownloadEnhancedJpg = document.getElementById('modalDownloadEnhancedJpg');
+            const modalCopyImageBtn = document.getElementById('modalCopyImageBtn');
+            const modalOpenFullBtn = document.getElementById('modalOpenFullBtn');
+            const modalShareBtn = document.getElementById('modalShareBtn');
+
+            const toast = document.getElementById('toast');
+<!-- ... existing code ... -->
+            function triggerDownload(dataUrl, filename) {
+                const a = document.createElement('a');
+                a.href = dataUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+            }
+
+            async function dataUrlToBlob(dataUrl, targetFormat = null) {
+                if (!targetFormat) {
+                    const res = await fetch(dataUrl);
+                    return await res.blob();
+                }
+                const targetMime = targetFormat === 'jpg' || targetFormat === 'jpeg' ? 'image/jpeg' : 'image/png';
+                return await new Promise((resolve, reject) => {
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        try {
+                            exportCanvas.width = img.naturalWidth || img.width;
+                            exportCanvas.height = img.naturalHeight || img.height;
+                            exportCtx.filter = 'none';
+                            exportCtx.drawImage(img, 0, 0);
+                            exportCanvas.toBlob(
+                                (blob) => (blob ? resolve(blob) : reject(new Error('Blob conversion failed'))),
+                                targetMime,
+                                targetMime === 'image/jpeg' ? 0.95 : 1
+                            );
+                        } catch (e) {
+                            reject(e);
+                        }
+                    };
+                    img.onerror = () => reject(new Error('Image load failed'));
+                    img.src = dataUrl;
+                });
+            }
+
+            async function saveImage(dataUrl, filename, format = 'png') {
+                try {
+                    const blob = await dataUrlToBlob(dataUrl, format);
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = blobUrl;
+                    a.download = filename;
+                    a.rel = 'noopener';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+                    return true;
+                } catch (err) {
+                    try {
+                        triggerDownload(dataUrl, filename);
+                        return true;
+                    } catch (e) {
+                        showToast('Download blocked — use "Open Full Image" to right-click or long-press and save.', 'error');
+                        return false;
+                    }
+                }
+            }
+
+            async function openImageInNewTab(dataUrl, format = 'png') {
+                try {
+                    const blob = await dataUrlToBlob(dataUrl, format);
+                    const blobUrl = URL.createObjectURL(blob);
+                    const win = window.open(blobUrl, '_blank', 'noopener');
+                    if (!win) {
+                        showToast('Pop-up blocked — allow pop-ups or use Save/Copy Image.', 'error');
+                    } else {
+                        showToast('Opened image in new tab — right-click or long-press to save.', 'info');
+                    }
+                    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+                } catch (err) {
+                    showToast('Could not open image in new tab.', 'error');
+                }
+            }
+
+            async function copyImageToClipboard(dataUrl) {
+                try {
+                    if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+                        throw new Error('ClipboardItem unsupported');
+                    }
+                    const pngBlob = await dataUrlToBlob(dataUrl, 'png');
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+                    showToast('Copied image to clipboard!', 'success');
+                } catch (err) {
+                    showToast('Clipboard copy unavailable — use "Open Full Image" or Save.', 'error');
+                }
+            }
+
+            function canShareImageFiles() {
+                try {
+                    if (!navigator.share || !navigator.canShare) return false;
+                    const testFile = new File([new Uint8Array([0])], 'test.png', { type: 'image/png' });
+                    return navigator.canShare({ files: [testFile] });
+                } catch {
+                    return false;
+                }
+            }
+
+            async function shareImageFile(dataUrl, filename, format = 'png') {
+                try {
+                    const blob = await dataUrlToBlob(dataUrl, format);
+                    const mime = format === 'jpg' || format === 'jpeg' ? 'image/jpeg' : 'image/png';
+                    const file = new File([blob], filename, { type: mime });
+                    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                        await navigator.share({ files: [file], title: filename });
+                        showToast('Shared image successfully!', 'success');
+                    } else {
+                        await saveImage(dataUrl, filename, format);
+                    }
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    showToast('Share cancelled or unavailable — saving instead.', 'info');
+                    await saveImage(dataUrl, filename, format);
+                }
+            }
+
+            if (canShareImageFiles()) {
+                modalShareBtn.classList.remove('hidden');
+            }
+
+            async function downloadAtFullRes(timestamp, format = 'png', overrideDataUrl = null, labelPrefix = '') {
+                try {
+                    const stamp = formatTime(timestamp).replace(/[:.]/g, '-');
+                    if (overrideDataUrl) {
+                        const filename = `${currentVideoName}_${stamp}_${labelPrefix || 'enhanced'}.${format}`;
+                        const ok = await saveImage(overrideDataUrl, filename, format);
+                        if (ok) showToast(`Saved ${labelPrefix ? 'Enhanced ' : ''}${format.toUpperCase()}!`, 'success');
+                        return;
+                    }
+                    const prevTime = videoPlayer.currentTime;
+                    await seekTo(timestamp);
+                    const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+                    const dataUrl = captureNativeFrame(mime, format === 'jpg' ? 0.95 : 1);
+                    await seekTo(prevTime);
+                    const filename = `${currentVideoName}_${stamp}.${format}`;
+                    const ok = await saveImage(dataUrl, filename, format);
+                    if (ok) showToast(`Saved full-res ${format.toUpperCase()}!`, 'success');
+                } catch (err) {
+                    showToast('Could not export frame.', 'error');
+                }
+            }
+<!-- ... existing code ... -->
+                winnerExplanation.textContent = currentWinnerFrame.aiCritique
+                    ? currentWinnerFrame.aiCritique
+                    : `Sharpness ${currentWinnerFrame.sharpness} • Lighting ${currentWinnerFrame.lightScore} • Composition ${currentWinnerFrame.composition}. Click "Enhance with AI" to polish clarity, dynamic range, and color balance.`;
+                winnerDownloadPng.textContent = currentWinnerFrame.enhancedUrl ? 'Enhanced PNG' : 'Download Full-Res PNG';
+                winnerDownloadJpg.textContent = currentWinnerFrame.enhancedUrl ? 'Enhanced JPG' : 'Download JPG';
+                winnerSection.classList.remove('hidden');
+<!-- ... existing code ... -->
+                            <button class="enhance-card-btn px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 text-white text-xs font-bold transition flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed" title="Enhance with AI">
+                                <span>✨</span><span>${frame.enhancedUrl ? 'Re-Enhance' : 'Enhance'}</span>
+                            </button>
+                            <button class="dl-png flex-1 py-1.5 rounded-lg ${frame.enhancedUrl ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:from-fuchsia-500 hover:to-violet-500' : 'bg-indigo-600/90 hover:bg-indigo-500'} text-white text-xs font-semibold transition">${frame.enhancedUrl ? 'Enhanced PNG' : 'PNG'}</button>
+                            <button class="dl-jpg flex-1 py-1.5 rounded-lg ${frame.enhancedUrl ? 'bg-fuchsia-950/70 hover:bg-fuchsia-900/70 border border-fuchsia-500/40 text-fuchsia-200' : 'bg-surface-800 hover:bg-surface-700 border border-surface-700 text-zinc-200'} text-xs font-semibold transition">${frame.enhancedUrl ? 'Enhanced JPG' : 'JPG'}</button>
+                            <button class="preview-trigger px-2.5 py-1.5 rounded-lg bg-surface-850 hover:bg-surface-800 border border-surface-700 text-zinc-300 text-xs transition" title="Zoom Preview">↗</button>
+                        </div>
+                    </div>
+                `;
+<!-- ... existing code ... -->
+                card.querySelector('.dl-png').addEventListener('click', () => {
+                    if (frame.enhancedUrl) {
+                        downloadAtFullRes(frame.timestamp, 'png', frame.enhancedUrl, 'enhanced');
+                    } else {
+                        downloadAtFullRes(frame.timestamp, 'png');
+                    }
+                });
+                card.querySelector('.dl-jpg').addEventListener('click', () => {
+                    if (frame.enhancedUrl) {
+                        downloadAtFullRes(frame.timestamp, 'jpg', frame.enhancedUrl, 'enhanced');
+                    } else {
+                        downloadAtFullRes(frame.timestamp, 'jpg');
+                    }
+                });
+
+                return card;
+            }
+<!-- ... existing code ... -->
+            winnerDownloadPng.addEventListener('click', () => {
+                if (!currentWinnerFrame) return;
+                if (currentWinnerFrame.enhancedUrl) {
+                    downloadAtFullRes(currentWinnerFrame.timestamp, 'png', currentWinnerFrame.enhancedUrl, 'enhanced');
+                } else {
+                    downloadAtFullRes(currentWinnerFrame.timestamp, 'png');
+                }
+            });
+            winnerDownloadJpg.addEventListener('click', () => {
+                if (!currentWinnerFrame) return;
+                if (currentWinnerFrame.enhancedUrl) {
+                    downloadAtFullRes(currentWinnerFrame.timestamp, 'jpg', currentWinnerFrame.enhancedUrl, 'enhanced');
+                } else {
+                    downloadAtFullRes(currentWinnerFrame.timestamp, 'jpg');
+                }
+            });
+<!-- ... existing code ... -->
+            modalDownloadEnhancedPng.addEventListener('click', async () => {
+                if (!activeModalFrame?.enhancedUrl) return;
+                const stamp = formatTime(activeModalFrame.timestamp).replace(/[:.]/g, '-');
+                const ok = await saveImage(activeModalFrame.enhancedUrl, `${currentVideoName}_${stamp}_enhanced.png`, 'png');
+                if (ok) showToast('Saved Enhanced PNG!', 'success');
+            });
+
+            modalDownloadEnhancedJpg.addEventListener('click', async () => {
+                if (!activeModalFrame?.enhancedUrl) return;
+                const stamp = formatTime(activeModalFrame.timestamp).replace(/[:.]/g, '-');
+                const ok = await saveImage(activeModalFrame.enhancedUrl, `${currentVideoName}_${stamp}_enhanced.jpg`, 'jpg');
+                if (ok) showToast('Saved Enhanced JPG!', 'success');
+            });
+
+            modalCopyImageBtn.addEventListener('click', async () => {
+                if (!activeModalFrame) return;
+                const targetUrl = activeModalFrame.enhancedUrl || await ensureOriginalFullUrl(activeModalFrame);
+                await copyImageToClipboard(targetUrl);
+            });
+
+            modalOpenFullBtn.addEventListener('click', async () => {
+                if (!activeModalFrame) return;
+                const targetUrl = activeModalFrame.enhancedUrl || await ensureOriginalFullUrl(activeModalFrame);
+                await openImageInNewTab(targetUrl, 'png');
+            });
+
+            modalShareBtn.addEventListener('click', async () => {
+                if (!activeModalFrame) return;
+                const targetUrl = activeModalFrame.enhancedUrl || await ensureOriginalFullUrl(activeModalFrame);
+                const stamp = formatTime(activeModalFrame.timestamp).replace(/[:.]/g, '-');
+                const suffix = activeModalFrame.enhancedUrl ? '_enhanced' : '';
+                await shareImageFile(targetUrl, `${currentVideoName}_${stamp}${suffix}.png`, 'png');
+            });
+        });
+    </script>
+</body>
+</html>
